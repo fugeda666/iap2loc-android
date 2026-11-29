@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#edf4f6">
+<link rel="stylesheet" href="leaflet.css">
+<style>
+html,body,#map{width:100%;height:100%;margin:0;overflow:hidden;background:#edf4f6}body{font-family:system-ui,-apple-system,"Noto Sans SC",sans-serif}.leaflet-container{background:#edf4f6;outline:0;touch-action:none}.leaflet-marker-icon{transition:filter .12s}.target-icon{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:#2d83f5;border:3px solid white;box-shadow:0 2px 9px #14375a52;position:relative}.target-icon:before{content:"";position:absolute;inset:-11px;border:1px solid #3989e74a;border-radius:50%;background:#528fe21b}.target-icon:after{content:"";height:9px;width:9px;border:2px solid white;background:#fff;border-radius:50%;z-index:1}.phone-icon{width:16px;height:16px;border-radius:50%;background:#1677ff;border:3px solid white;box-shadow:0 1px 8px #174f7f65}
+</style>
+</head>
+<body><div id="map"></div>
+<script src="leaflet.js"></script>
+<script>
+const INITIAL={lat:31.230416,lon:121.473701};
+const TiandituCRS=L.extend({},L.CRS,{code:'TDT:CGCS2000',projection:L.Projection.LonLat,transformation:new L.Transformation(1/360,0.5,-1/360,0.25),scale:z=>256*Math.pow(2,z),zoom:s=>Math.log(s/256)/Math.LN2});
+const map=L.map('map',{crs:TiandituCRS,zoomControl:false,attributionControl:false,zoomSnap:1,zoomDelta:1,minZoom:2,maxZoom:18,preferCanvas:true,inertia:true,inertiaDeceleration:2600,inertiaMaxSpeed:1500,touchZoom:true,doubleClickZoom:true,dragging:true,tap:true,fadeAnimation:false,zoomAnimation:true,markerZoomAnimation:true,worldCopyJump:false,tapTolerance:18}).setView([INITIAL.lat,INITIAL.lon],15);
+const tk='YOUR_TIANDITU_TOKEN';
+const baseLayer=L.tileLayer('https://t{s}.tianditu.gov.cn/vec_c/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=vec&STYLE=default&TILEMATRIXSET=c&FORMAT=tiles&TILEMATRIX={z}&TILECOL={x}&TILEROW={y}&tk='+tk,{subdomains:'01234567',tileSize:256,minZoom:2,maxZoom:18,zoomOffset:0,noWrap:true,updateWhenZooming:false,updateWhenIdle:true,keepBuffer:3}).addTo(map);
+const targetIcon=L.divIcon({className:'',html:'<div class="target-icon"></div>',iconSize:[38,38],iconAnchor:[19,19]});
+let target=INITIAL,targetMarker=L.marker([target.lat,target.lon],{icon:targetIcon,interactive:false}).addTo(map);
+let routeDrawing=false,routeCoordinates=[],routeMarkers=[];
+const routeLine=L.polyline([],{color:'#1677ff',weight:5,opacity:.9,dashArray:'10 7',lineCap:'round',interactive:false}).addTo(map);
+function safeCall(method,...args){try{window.AndroidMap&&window.AndroidMap[method](...args)}catch(_){}}
+map.on('click',e=>{
+ if(routeDrawing){
+  const point=[e.latlng.lat,e.latlng.lng];routeCoordinates.push(point);
+  routeLine.setLatLngs(routeCoordinates);
+  routeMarkers.push(L.circleMarker(point,{radius:5,color:'#1677ff',weight:2,fillColor:'#fff',fillOpacity:1,interactive:false}).addTo(map));
+  safeCall('onRoutePointSelected',point[0],point[1]);return;
+ }
+ target={lat:e.latlng.lat,lon:e.latlng.lng};targetMarker.setLatLng([target.lat,target.lon]);safeCall('onPointSelected',target.lat,target.lon)
+});
+baseLayer.on('tileerror',()=>safeCall('onMapState','天地图瓦片暂不可用'));
+window.setTarget=(lat,lon,move=false)=>{target={lat:Number(lat),lon:Number(lon)};targetMarker.setLatLng([target.lat,target.lon]);if(move)map.panTo([target.lat,target.lon],{animate:true,duration:.35});};
+window.moveTo=(lat,lon,zoom)=>map.setView([Number(lat),Number(lon)],Number(zoom),{animate:false});
+window.setRouteDrawing=enabled=>{routeDrawing=Boolean(enabled)};
+window.setRoutePoints=json=>{
+ routeCoordinates=JSON.parse(json).map(p=>[Number(p[0]),Number(p[1])]);
+ routeMarkers.forEach(marker=>map.removeLayer(marker));routeMarkers=[];
+ routeLine.setLatLngs(routeCoordinates);
+ routeCoordinates.forEach(point=>routeMarkers.push(L.circleMarker(point,{radius:5,color:'#1677ff',weight:2,fillColor:'#fff',fillOpacity:1,interactive:false}).addTo(map)));
+};
+window.fitRoute=()=>{if(routeCoordinates.length>1)map.fitBounds(routeLine.getBounds().pad(.18),{maxZoom:16,animate:false})};
+let phoneMarker=null,phoneAccuracy=null;
+window.showPhoneLocation=(lat,lon,accuracy)=>{
+ const point=[Number(lat),Number(lon)];
+ if(!phoneMarker){phoneAccuracy=L.circle(point,{radius:Math.max(0,Number(accuracy)),color:'#1677ff',weight:1,opacity:.22,fillOpacity:.08,interactive:false}).addTo(map);phoneMarker=L.marker(point,{icon:L.divIcon({className:'',html:'<div class="phone-icon"></div>',iconSize:[22,22],iconAnchor:[11,11]}),interactive:false,zIndexOffset:1000}).addTo(map)}
+ else{phoneMarker.setLatLng(point);phoneAccuracy.setLatLng(point).setRadius(Math.max(0,Number(accuracy)))}
+ map.setView(point,Math.max(15,map.getZoom()),{animate:false});
+};
+// Publish pan offsets during gestures and refresh the backdrop after movement settles.
+let mapMoving=false,settleTimer=0;
+let backdropOrigin=L.DomUtil.getPosition(map.getPane('mapPane')).clone();
+function publishPan(){
+ const p=L.DomUtil.getPosition(map.getPane('mapPane'));
+ const scale=window.devicePixelRatio||1;
+ safeCall('onMapPanOffset',(p.x-backdropOrigin.x)*scale,(p.y-backdropOrigin.y)*scale);
+}
+function scheduleBackdrop(){
+ clearTimeout(settleTimer);
+ settleTimer=setTimeout(()=>{
+  if(mapMoving)return;
+  backdropOrigin=L.DomUtil.getPosition(map.getPane('mapPane')).clone();
+  safeCall('onMapSettled');
+ },80);
+}
+map.on('movestart zoomstart',()=>{mapMoving=true;clearTimeout(settleTimer)});
+map.on('move',publishPan);
+map.on('moveend zoomend',()=>{mapMoving=false;scheduleBackdrop()});
+baseLayer.on('load',()=>{if(!mapMoving)scheduleBackdrop()});
+scheduleBackdrop();
+window.setTimeout(()=>map.invalidateSize(true),250);
+</script></body></html>

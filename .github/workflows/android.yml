@@ -1,0 +1,180 @@
+name: Android
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Test and build standard APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platforms;android-35 build-tools;35.0.0
+
+      - name: Test both variants and build the standard debug APK
+        run: bash gradlew --no-daemon --no-parallel --max-workers=1 testStandardDebugUnitTest testBundleDebugUnitTest assembleStandardDebug
+
+  release:
+    name: Build signed release APKs
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platforms;android-35 build-tools;35.0.0
+
+      - name: Prepare signing key and fetch private MFi identity
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          MFI_CERTIFICATE_URL: ${{ secrets.MFI_CERTIFICATE_URL }}
+          MFI_PRIVATE_KEY_URL: ${{ secrets.MFI_PRIVATE_KEY_URL }}
+          MFI_CERTIFICATE_SHA256: ${{ secrets.MFI_CERTIFICATE_SHA256 }}
+          MFI_PRIVATE_KEY_SHA256: ${{ secrets.MFI_PRIVATE_KEY_SHA256 }}
+          TIANDITU_TOKEN: ${{ secrets.TIANDITU_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?Missing Android signing secret}"
+          : "${ANDROID_STORE_PASSWORD:?Missing Android signing secret}"
+          : "${ANDROID_KEY_ALIAS:?Missing Android signing secret}"
+          : "${ANDROID_KEY_PASSWORD:?Missing Android signing secret}"
+          : "${MFI_CERTIFICATE_URL:?Missing private certificate download URL}"
+          : "${MFI_PRIVATE_KEY_URL:?Missing private identity download URL}"
+          : "${MFI_CERTIFICATE_SHA256:?Missing certificate SHA-256}"
+          : "${MFI_PRIVATE_KEY_SHA256:?Missing private key SHA-256}"
+          : "${TIANDITU_TOKEN:?Missing Tianditu token}"
+
+          mkdir -p .release-signing app/src/main/assets/identity
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > .release-signing/iap2loc-release.jks
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          def escape(value):
+              return value.replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n")
+
+          props = "\n".join(
+              f"{key}={escape(os.environ[env])}"
+              for key, env in (
+                  ("storePassword", "ANDROID_STORE_PASSWORD"),
+                  ("keyAlias", "ANDROID_KEY_ALIAS"),
+                  ("keyPassword", "ANDROID_KEY_PASSWORD"),
+              )
+          ) + "\n"
+          Path(".release-signing/signing.properties").write_text(props, encoding="utf-8")
+          PY
+
+          curl --location --fail --silent --show-error "$MFI_CERTIFICATE_URL" \
+            --output app/src/main/assets/identity/certificate.p7b
+          curl --location --fail --silent --show-error "$MFI_PRIVATE_KEY_URL" \
+            --output app/src/main/assets/identity/identity.pk8
+
+          printf '%s  %s\n' "$MFI_CERTIFICATE_SHA256" app/src/main/assets/identity/certificate.p7b | sha256sum --check --status
+          printf '%s  %s\n' "$MFI_PRIVATE_KEY_SHA256" app/src/main/assets/identity/identity.pk8 | sha256sum --check --status
+
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+
+          page = Path("app/src/main/assets/map/index.html")
+          html = page.read_text(encoding="utf-8")
+          token = os.environ["TIANDITU_TOKEN"]
+          if not re.fullmatch(r"[A-Za-z0-9]+", token):
+              raise SystemExit("Tianditu token contains unsupported characters")
+          if html.count("YOUR_TIANDITU_TOKEN") != 1:
+              raise SystemExit("Expected one Tianditu token placeholder")
+          page.write_text(html.replace("YOUR_TIANDITU_TOKEN", token), encoding="utf-8")
+          PY
+
+      - name: Check release tag matches app version
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          expected="v$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)"
+          if [ "$RELEASE_TAG" != "$expected" ]; then
+            echo "Tag $RELEASE_TAG does not match app version $expected"
+            exit 1
+          fi
+
+      - name: Build signed release APKs
+        run: bash gradlew --no-daemon --no-parallel --max-workers=1 assembleStandardRelease assembleBundleRelease
+
+      - name: Verify APK contents and signatures
+        run: |
+          set -euo pipefail
+          standard=".android-build/app/outputs/apk/standard/release/app-standard-release.apk"
+          bundle=".android-build/app/outputs/apk/bundle/release/app-bundle-release.apk"
+          unzip -Z1 "$standard" > "$RUNNER_TEMP/standard-entries.txt"
+          unzip -Z1 "$bundle" > "$RUNNER_TEMP/bundle-entries.txt"
+
+          if grep -E '(^|/)(identity\.pk8|certificate\.p7b)$' "$RUNNER_TEMP/standard-entries.txt"; then
+            echo "The standard APK must not contain the private identity"
+            exit 1
+          fi
+          for identity_file in identity.pk8 certificate.p7b; do
+            grep -Fxq "assets/$identity_file" "$RUNNER_TEMP/bundle-entries.txt"
+          done
+
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$standard"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$bundle"
+
+      - name: Prepare release assets
+        env:
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_VERSION#v}"
+          mkdir -p dist
+          cp .android-build/app/outputs/apk/standard/release/app-standard-release.apk "dist/IAP2Loc-${version}-arm64-v8a.apk"
+          cp .android-build/app/outputs/apk/bundle/release/app-bundle-release.apk "dist/IAP2Loc-${version}-arm64-v8a-bundle.apk"
+          (cd dist && sha256sum ./*.apk > SHA256SUMS.txt)
+
+      - name: Publish APKs to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: IAP2 Loc ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+
+      - name: Remove private build inputs
+        if: always()
+        run: |
+          rm -f .release-signing/iap2loc-release.jks .release-signing/signing.properties
+          rm -f app/src/main/assets/identity/identity.pk8 app/src/main/assets/identity/certificate.p7b

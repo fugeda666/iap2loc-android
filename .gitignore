@@ -1,0 +1,39 @@
+# Local build outputs and tooling
+.gradle/
+.kotlin/
+.android-build/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+
+# MFi identities and Android signing material
+identity/
+app/src/main/assets/identity/
+app/src/bundle/assets/identity/
+*.pk8
+*.p7b
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.pem
+*.key
+.release-signing/
+signing.properties
+keystore.properties
+
+# Local credentials and downloaded identity archives
+.env
+.env.*
+!.env.example
+.secrets/
+*identity*.zip
+*identity*.tar*
+
+# Distribute binaries via Releases, never source control
+*.apk
+*.aab
+*.apks
+dist/

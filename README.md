@@ -1,0 +1,43 @@
+# IAP2 Loc
+
+通过蓝牙将 Android 手机连接到 iPhone，并发送模拟位置。定位点可在地图上选择，也可以输入经纬度；支持沿自定义路线移动位置。
+
+## 使用
+
+1. 在 Android 系统蓝牙设置中与 iPhone 配对。
+2. 打开 IAP2 Loc，连接 iPhone。
+3. 在地图上选择位置或输入经纬度，然后开始发送位置。
+4. 如需模拟移动轨迹，切换到路线模式，在地图上点选绘制路线，再开始发送。
+
+## 定位建议
+
+若 iPhone 仍显示真实位置或模拟位置未生效，可尝试关闭 Wi-Fi、使用移动数据。也可以在代理工具中添加以下域名的 Reject 规则，避免高权重定位结果覆盖模拟位置：
+
+```text
+gs-loc.apple.com
+gs-loc-cn.apple.com
+```
+
+不同设备和系统环境下的定位表现可能不同。
+
+## GitHub Actions 配置
+
+自动发布需要在仓库 **Settings → Secrets and variables → Actions** 添加以下 Secrets：
+
+| Secret | 用途 |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | Android 发布签名密钥库的 Base64 内容 |
+| `ANDROID_STORE_PASSWORD` | 密钥库密码 |
+| `ANDROID_KEY_ALIAS` | 签名别名 |
+| `ANDROID_KEY_PASSWORD` | 签名密码 |
+| `MFI_CERTIFICATE_URL` | `certificate.p7b` 的 HTTPS 下载地址 |
+| `MFI_PRIVATE_KEY_URL` | `identity.pk8` 的 HTTPS 下载地址 |
+| `MFI_CERTIFICATE_SHA256` | 证书文件的 SHA-256 校验值 |
+| `MFI_PRIVATE_KEY_SHA256` | 私钥文件的 SHA-256 校验值 |
+| `TIANDITU_TOKEN` | 天地图 Web 服务 Token |
+
+推送与应用版本号一致的 `v` 标签会触发签名 APK 构建并创建 GitHub Release。请使用有访问控制的身份文件下载地址；Bundle APK 内的私钥可被提取。
+
+## 致谢
+
+感谢 [D1ngtalk/iap2loc](https://github.com/D1ngtalk/iap2loc) 原作者及贡献者对 iAP2 定位功能的探索与分享，也感谢 [LINUX DO 社区](https://linux.do/) 的交流与支持。
