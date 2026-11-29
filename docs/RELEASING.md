@@ -16,13 +16,13 @@
 | `ANDROID_STORE_PASSWORD` | 密钥库密码 |
 | `ANDROID_KEY_ALIAS` | 签名别名 |
 | `ANDROID_KEY_PASSWORD` | 签名密钥密码 |
-| `MFI_CERTIFICATE_URL` | `certificate.p7b` 的受控 HTTPS 下载地址 |
-| `MFI_PRIVATE_KEY_URL` | `identity.pk8` 的受控 HTTPS 下载地址 |
+| `MFI_CERTIFICATE_BASE64` | `certificate.p7b` 文件的 Base64 内容 |
+| `MFI_PRIVATE_KEY_BASE64` | `identity.pk8` 文件的 Base64 内容 |
 | `MFI_CERTIFICATE_SHA256` | 证书文件的 SHA-256 校验值 |
 | `MFI_PRIVATE_KEY_SHA256` | 私钥文件的 SHA-256 校验值 |
 | `TIANDITU_TOKEN` | 天地图 Web 服务 Token |
 
-下载地址须只允许受信任的构建环境访问，或使用有限时效的签名 URL。Secrets 不会写入工作流源码；下载的文件经 SHA-256 校验后只用于 Bundle APK 构建，并在工作流结束前清理。普通 APK 会检查为不含身份文件，Bundle APK 会检查为包含两份文件。发布 APK 时不要把下载文件或签名密钥库作为单独附件上传。
+Secrets 不会写入工作流源码；文件在构建期间解码，经 SHA-256 校验后只用于 Bundle APK 构建，并在工作流结束前清理。普通 APK 会检查为不含身份文件，Bundle APK 会检查为包含两份文件。发布 APK 时不要把身份文件或签名密钥库作为单独附件上传。
 
 Fork 不会继承上游仓库的 Actions Secrets。源码只保留天地图 Token 占位符；Release 构建时从 Secret 注入 Token，但 APK 中仍可读取，应在天地图控制台设置适当的使用范围。Bundle APK 内置的身份私钥也可从 APK 中提取，生成和分发 Bundle APK 就意味着把该身份交给 APK 使用者；不要把它当作可保密的客户端凭据。
 
@@ -36,7 +36,7 @@ Get-FileHash app/src/main/assets/identity/certificate.p7b -Algorithm SHA256
 Get-FileHash app/src/main/assets/identity/identity.pk8 -Algorithm SHA256
 ```
 
-把 Base64 内容设置为 `ANDROID_KEYSTORE_BASE64`，把文件摘要设置为对应的 `MFI_*_SHA256`。请使用已有的发布签名密钥；不要在公开仓库重新生成或提交它。MFi 文件保存在你控制访问权限的 HTTPS 存储中，然后把两个下载地址分别设为 URL Secret。
+把 Base64 内容设置为 `ANDROID_KEYSTORE_BASE64`；也可用同样方法读取 `certificate.p7b` 和 `identity.pk8`，将内容分别设置为 `MFI_CERTIFICATE_BASE64` 与 `MFI_PRIVATE_KEY_BASE64`。文件摘要设置为对应的 `MFI_*_SHA256`。请使用已有的发布签名密钥，不要在公开仓库重新生成或提交。
 
 ## 发布版本
 

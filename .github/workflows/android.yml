@@ -60,8 +60,8 @@ jobs:
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          MFI_CERTIFICATE_URL: ${{ secrets.MFI_CERTIFICATE_URL }}
-          MFI_PRIVATE_KEY_URL: ${{ secrets.MFI_PRIVATE_KEY_URL }}
+          MFI_CERTIFICATE_BASE64: ${{ secrets.MFI_CERTIFICATE_BASE64 }}
+          MFI_PRIVATE_KEY_BASE64: ${{ secrets.MFI_PRIVATE_KEY_BASE64 }}
           MFI_CERTIFICATE_SHA256: ${{ secrets.MFI_CERTIFICATE_SHA256 }}
           MFI_PRIVATE_KEY_SHA256: ${{ secrets.MFI_PRIVATE_KEY_SHA256 }}
           TIANDITU_TOKEN: ${{ secrets.TIANDITU_TOKEN }}
@@ -71,8 +71,8 @@ jobs:
           : "${ANDROID_STORE_PASSWORD:?Missing Android signing secret}"
           : "${ANDROID_KEY_ALIAS:?Missing Android signing secret}"
           : "${ANDROID_KEY_PASSWORD:?Missing Android signing secret}"
-          : "${MFI_CERTIFICATE_URL:?Missing private certificate download URL}"
-          : "${MFI_PRIVATE_KEY_URL:?Missing private identity download URL}"
+          : "${MFI_CERTIFICATE_BASE64:?Missing certificate secret}"
+          : "${MFI_PRIVATE_KEY_BASE64:?Missing private key secret}"
           : "${MFI_CERTIFICATE_SHA256:?Missing certificate SHA-256}"
           : "${MFI_PRIVATE_KEY_SHA256:?Missing private key SHA-256}"
           : "${TIANDITU_TOKEN:?Missing Tianditu token}"
@@ -97,10 +97,8 @@ jobs:
           Path(".release-signing/signing.properties").write_text(props, encoding="utf-8")
           PY
 
-          curl --location --fail --silent --show-error "$MFI_CERTIFICATE_URL" \
-            --output app/src/main/assets/identity/certificate.p7b
-          curl --location --fail --silent --show-error "$MFI_PRIVATE_KEY_URL" \
-            --output app/src/main/assets/identity/identity.pk8
+          printf '%s' "$MFI_CERTIFICATE_BASE64" | base64 --decode > app/src/main/assets/identity/certificate.p7b
+          printf '%s' "$MFI_PRIVATE_KEY_BASE64" | base64 --decode > app/src/main/assets/identity/identity.pk8
 
           printf '%s  %s\n' "$MFI_CERTIFICATE_SHA256" app/src/main/assets/identity/certificate.p7b | sha256sum --check --status
           printf '%s  %s\n' "$MFI_PRIVATE_KEY_SHA256" app/src/main/assets/identity/identity.pk8 | sha256sum --check --status

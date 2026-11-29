@@ -30,13 +30,13 @@ gs-loc-cn.apple.com
 | `ANDROID_STORE_PASSWORD` | 密钥库密码 |
 | `ANDROID_KEY_ALIAS` | 签名别名 |
 | `ANDROID_KEY_PASSWORD` | 签名密码 |
-| `MFI_CERTIFICATE_URL` | `certificate.p7b` 的 HTTPS 下载地址 |
-| `MFI_PRIVATE_KEY_URL` | `identity.pk8` 的 HTTPS 下载地址 |
+| `MFI_CERTIFICATE_BASE64` | `certificate.p7b` 文件的 Base64 内容 |
+| `MFI_PRIVATE_KEY_BASE64` | `identity.pk8` 文件的 Base64 内容 |
 | `MFI_CERTIFICATE_SHA256` | 证书文件的 SHA-256 校验值 |
 | `MFI_PRIVATE_KEY_SHA256` | 私钥文件的 SHA-256 校验值 |
 | `TIANDITU_TOKEN` | 天地图 Web 服务 Token |
 
-推送与应用版本号一致的 `v` 标签会触发签名 APK 构建并创建 GitHub Release。请使用有访问控制的身份文件下载地址；Bundle APK 内的私钥可被提取。
+推送与应用版本号一致的 `v` 标签会触发签名 APK 构建并创建 GitHub Release。身份文件由 Actions Secrets 注入，不进入源码；Bundle APK 内的私钥仍可被提取。
 
 ## 致谢
 
