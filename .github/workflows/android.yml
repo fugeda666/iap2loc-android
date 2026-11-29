@@ -19,10 +19,13 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -44,10 +47,13 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -130,7 +136,18 @@ jobs:
           fi
 
       - name: Build signed release APKs
-        run: bash gradlew --no-daemon --no-parallel --max-workers=1 assembleStandardRelease assembleBundleRelease
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if bash gradlew --no-daemon --no-parallel --max-workers=1 assembleStandardRelease assembleBundleRelease; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Build failed; retrying after a dependency-service delay (attempt $((attempt + 1)) of 3)."
+            sleep $((attempt * 30))
+          done
 
       - name: Verify APK contents and signatures
         run: |
